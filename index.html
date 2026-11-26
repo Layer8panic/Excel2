@@ -551,6 +551,7 @@ body.demo #demobar{display:flex}body.demo #demoshield{display:block}
 #grid td.sp{padding:0}#grid td.sp svg{display:block}
 .fbtn{position:absolute;right:2px;bottom:2px;width:17px;height:17px;border:1px solid #bdbdbd;border-radius:2px;background:#fff;font-size:10px;line-height:14px;padding:0;color:#424242;z-index:3;cursor:pointer}.fbtn.on{color:#0f6cbd;border-color:#0f6cbd}.fbtn:hover{background:#e8f0fb}
 #selbox{position:absolute;border:2px solid var(--sel);pointer-events:none;z-index:4;box-sizing:border-box}
+#xsel i{position:absolute;border:1px solid var(--sel);background:rgba(16,124,65,.12);pointer-events:none;z-index:4;box-sizing:border-box}
 #selbox.multi{background:rgba(16,124,65,.10)}
 #selact{position:absolute;background:#fff;display:none;opacity:.0}
 #selbox.multi #selact{display:block;opacity:1;mix-blend-mode:normal;background:transparent;box-shadow:0 0 0 999px transparent}
@@ -1495,7 +1496,7 @@ function setSel(c, r, c2, r2, keepActive) {
   c = clamp(c, 0, NCOLS - 1); r = clamp(r, 0, NROWS - 1);
   if (c2 == null) { c2 = c; r2 = r; } c2 = clamp(c2, 0, NCOLS - 1); r2 = clamp(r2, 0, NROWS - 1);
   const g = normSel({ r1: Math.min(r, r2), c1: Math.min(c, c2), r2: Math.max(r, r2), c2: Math.max(c, c2) });
-  S.sel = { c: keepActive ? S.sel.c : c, r: keepActive ? S.sel.r : r, g, anchor: { c, r } };
+  S.sel = { c: keepActive ? S.sel.c : c, r: keepActive ? S.sel.r : r, g, anchor: { c, r }, extra: S.keepExtra || [] };
   if (S.painter && !S.painter.picking) { applyPainter(); }
   S.chartSel = null; drawSel(); scrollIntoView(c2, r2); emit('selection'); updateUI();
 }
@@ -1509,6 +1510,7 @@ function drawSel() {
   $$('th.ch').forEach(th => { const c = +th.dataset.c; th.classList.toggle('on', c >= g.c1 && c <= g.c2); th.classList.toggle('full', g.r1 === 0 && g.r2 === NROWS - 1 && c >= g.c1 && c <= g.c2); });
   $$('th.rh').forEach(th => { const r = +th.dataset.r; th.classList.toggle('on', r >= g.r1 && r <= g.r2); th.classList.toggle('full', g.c1 === 0 && g.c2 === NCOLS - 1 && r >= g.r1 && r <= g.r2); });
   if (!S.edit) { $('#namebox').value = A1(S.sel.c, S.sel.r); const cell = getCell(SH(), A1(S.sel.c, S.sel.r)); $('#fx').value = cell ? fxText(cell) : ''; }
+  const xs = $('#xsel'); if (xs) { xs.innerHTML = ''; if (!S.chartSel) (S.sel.extra || []).forEach(x => { const Rx = rangeRect(x); xs.append(h('i', { style: `left:${Rx.x - 1}px;top:${Rx.y - 1}px;width:${Rx.w + 1}px;height:${Rx.h + 1}px` })); }); }
   drawClip(); drawValidBtn(); updateStatus();
 }
 function fxText(cell) { const raw = String(cell.v == null ? '' : cell.v); if (raw[0] === '=') return raw; const st = cell.s || {}; const p = parseInput(raw); if (typeof p.v === 'number') { if (st.nf === 'date' || p.nf === 'date') return fmtValue(p.v, { nf: 'date' }); if (st.nf === 'pct' || p.nf === 'pct') return fmtGeneral(p.v * 100) + '%'; return fmtGeneral(p.v); } return raw; }
@@ -1807,8 +1809,10 @@ function chartData(ch) {
   const V = (c, r) => cellValue(sh, c, r); const F = (c, r) => fmtValue(V(c, r), (getCell(sh, A1(c, r)) || {}).s);
   const last = cols[cols.length - 1]; const hasHead = typeof V(last, g.r1) === 'string' || (V(last, g.r1) == null && g.r2 > g.r1);
   const hasCat = cols.length > 1 && [...Array(g.r2 - g.r1 + 1).keys()].some(i => typeof V(cols[0], g.r1 + i) === 'string' && (i > 0 || !hasHead));
-  const r0 = hasHead ? g.r1 + 1 : g.r1; const dataCols = hasCat ? cols.slice(1) : cols;
-  const cats = []; for (let r = r0; r <= g.r2; r++) { if (sh._fhid && sh._fhid[r]) continue; cats.push(hasCat ? F(cols[0], r) : String(r - r0 + 1)); }
+  const catLike = () => { const vs = []; for (let r = hasHead ? g.r1 + 1 : g.r1; r <= g.r2; r++) vs.push(r); return vs.length > 0 && vs.every(r => { const v = V(cols[0], r), nf = ((getCell(sh, A1(cols[0], r)) || {}).s || {}).nf; return v == null || nf === 'date' || (Number.isInteger(v) && v >= 1900 && v <= 2100); }) && vs.some(r => V(cols[0], r) != null); };
+  const hasCat2 = hasCat || (cols.length > 1 && hasHead && catLike());
+  const r0 = hasHead ? g.r1 + 1 : g.r1; const dataCols = hasCat2 ? cols.slice(1) : cols;
+  const cats = []; for (let r = r0; r <= g.r2; r++) { if (sh._fhid && sh._fhid[r]) continue; cats.push(hasCat2 ? F(cols[0], r) : String(r - r0 + 1)); }
   const series = dataCols.map((c, k) => { const vals = []; for (let r = r0; r <= g.r2; r++) { if (sh._fhid && sh._fhid[r]) continue; const v = V(c, r); vals.push(typeof v === 'number' ? v : 0); } return { name: hasHead ? F(c, g.r1) : 'Serie' + (k + 1), vals }; });
   return { cats, series, nfs: (getCell(sh, A1(dataCols[0], r0)) || {}).s };
 }
@@ -1826,11 +1830,11 @@ function chartSVG(ch) {
     return s + '</svg>';
   }
   const all = d.series.flatMap(x => x.vals); const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all)); const lo = ticks[0], hi = ticks[ticks.length - 1];
-  const horiz = ch.type === 'bar'; const axW = 46; const L = horiz ? 90 : axW + 8, R = W - 16, T = topY + 4, B = H - legH - 26;
+  const horiz = ch.type === 'bar'; const axW = 46; const maxC = Math.max(4, ...d.cats.map(x => String(x).length)); const hL = Math.min(Math.round(W * .42), Math.max(60, Math.round(maxC * 6.4) + 14)); const hMax = Math.max(4, Math.floor((hL - 10) / 6.4)); const L = horiz ? hL : axW + 8, R = W - 16, T = topY + 4, B = H - legH - 26;
   const sc = v => horiz ? L + (v - lo) / (hi - lo) * (R - L) : B - (v - lo) / (hi - lo) * (B - T);
   ticks.forEach(t => { if (horiz) s += `<line x1="${sc(t)}" y1="${T}" x2="${sc(t)}" y2="${B}" stroke="#d9d9d9"/><text x="${sc(t)}" y="${B + 16}" text-anchor="middle" font-size="11" fill="#595959">${esc(fmt(t))}</text>`; else s += `<line x1="${L}" y1="${sc(t)}" x2="${R}" y2="${sc(t)}" stroke="#d9d9d9"/><text x="${L - 6}" y="${sc(t) + 4}" text-anchor="end" font-size="11" fill="#595959">${esc(fmt(t))}</text>`; });
   const n = d.cats.length || 1, ns = d.series.length || 1; const band = horiz ? (B - T) / n : (R - L) / n;
-  d.cats.forEach((cname, i) => { const mid = (horiz ? T : L) + band * (i + .5); s += horiz ? `<text x="${L - 6}" y="${mid + 4}" text-anchor="end" font-size="11" fill="#595959">${esc(String(cname).slice(0, 14))}</text>` : `<text x="${mid}" y="${B + 16}" text-anchor="middle" font-size="11" fill="#595959">${esc(String(cname).slice(0, Math.max(4, Math.floor(band / 6.5))))}</text>`; });
+  d.cats.forEach((cname, i) => { const mid = (horiz ? T : L) + band * (i + .5); s += horiz ? `<text x="${L - 6}" y="${mid + 4}" text-anchor="end" font-size="11" fill="#595959">${esc(String(cname).length > hMax ? String(cname).slice(0, hMax - 1) + '…' : String(cname))}</text>` : `<text x="${mid}" y="${B + 16}" text-anchor="middle" font-size="11" fill="#595959">${esc(String(cname).slice(0, Math.max(4, Math.floor(band / 6.5))))}</text>`; });
   if (ch.type === 'line') {
     d.series.forEach((se, k) => { const pts = se.vals.map((v, i) => `${L + band * (i + .5)},${sc(v)}`); s += `<polyline points="${pts.join(' ')}" fill="none" stroke="${pal(k)}" stroke-width="2.5" stroke-linejoin="round"/>`; se.vals.forEach((v, i) => { s += `<circle cx="${L + band * (i + .5)}" cy="${sc(v)}" r="3.5" fill="${pal(k)}"/>`; if (ch.labels) s += `<text x="${L + band * (i + .5)}" y="${sc(v) - 8}" text-anchor="middle" font-size="11" fill="#404040">${esc(fmt(v))}</text>`; }); });
   } else {
@@ -2003,7 +2007,7 @@ const CMD = {
   clearFilter() { const sh = SH(); if (sh.filter) sh.filter.crit = {}; },
   replaceAll(a) { const sh = SH(); let n = 0; const re = new RegExp(a.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), a.cs ? 'g' : 'gi'); for (const k in sh.cells) { const cell = sh.cells[k]; const raw = String(cell.v || ''); if (!raw) continue; if (a.whole ? (a.cs ? raw === a.find : raw.toLowerCase() === a.find.toLowerCase()) : re.test(raw)) { re.lastIndex = 0; const m = raw.match(re); n += a.whole ? 1 : (m ? m.length : 0); cell.v = a.whole ? a.rep : raw.replace(re, a.rep); delete cell._ast; } re.lastIndex = 0; } S.lastReplace = n; return n; },
   /* inserisci */
-  chart(type) { const sh = SH(); let g = S.sel.g; if (g.r1 === g.r2 && g.c1 === g.c2) g = currentRegion(S.sel.c, S.sel.r); if (g.r1 === g.r2 && g.c1 === g.c2) return toast('Seleziona i dati da rappresentare nel grafico (con le intestazioni).'); const id = 'g' + Date.now().toString(36); const x = G.colX[Math.min(NCOLS - 1, g.c2 + 2)], y = G.rowY[g.r1]; sh.charts.push({ id, type, range: rangeStr(g), sheet: sh.name, x, y, w: 460, h: 280, legend: type === 'pie' || true, labels: false }); S.chartSel = id; },
+  chart(type) { const sh = SH(); let g = S.sel.g; const xs = S.sel.extra || []; let parts; if (xs.length) { parts = [...xs, g].filter((x, i, a) => a.findIndex(y => rangeStr(y) === rangeStr(x)) === i).sort((a, b) => a.c1 - b.c1); if (parts.some(x => x.r1 !== parts[0].r1 || x.r2 !== parts[0].r2)) return toast('Gli intervalli selezionati con Ctrl devono avere le stesse righe (es. A3:A7 e D3:D7).'); } else { if (g.r1 === g.r2 && g.c1 === g.c2) g = currentRegion(S.sel.c, S.sel.r); if (g.r1 === g.r2 && g.c1 === g.c2) return toast('Seleziona i dati da rappresentare nel grafico (con le intestazioni).'); parts = [g]; } const c2 = Math.max(...parts.map(x => x.c2)); const id = 'g' + Date.now().toString(36); const x = G.colX[Math.min(NCOLS - 1, c2 + 2)], y = G.rowY[parts[0].r1]; sh.charts.push({ id, type, range: parts.map(rangeStr).join(';'), sheet: sh.name, x, y, w: 460, h: 280, legend: true, labels: false }); S.sel.extra = []; S.chartSel = id; setTimeout(() => { if (S.chartSel === id && !(typeof DEMO !== 'undefined' && DEMO.on)) switchTab('chart', false); }, 0); },
   chartType(t) { const ch = curChart(); if (ch) ch.type = t; },
   chartTitle(t) { const ch = curChart(); if (ch) ch.title = t; },
   chartLegend() { const ch = curChart(); if (ch) ch.legend = ch.legend === false; },
@@ -2532,7 +2536,7 @@ function bindGrid() {
     if (S.edit) return;
     closePopups(); gridFocus();
     if (e.shiftKey) { setSel(S.sel.anchor ? S.sel.anchor.c : S.sel.c, S.sel.anchor ? S.sel.anchor.r : S.sel.r, p.c, p.r); S.sel.c = S.sel.anchor ? S.sel.anchor.c : S.sel.c; drawSel(); return; }
-    setSel(p.c, p.r); const a = { ...p };
+    if ((e.ctrlKey || e.metaKey) && !S.painter) { const prev = S.sel.g; S.keepExtra = [...(S.sel.extra || []).filter(x => rangeStr(x) !== rangeStr(prev)), prev]; setSel(p.c, p.r); S.keepExtra = null; } else setSel(p.c, p.r); const a = { ...p };
     const mm = ev => { const q = cellFromPoint(ev.clientX, ev.clientY); const g = normSel({ r1: Math.min(a.r, q.r), c1: Math.min(a.c, q.c), r2: Math.max(a.r, q.r), c2: Math.max(a.c, q.c) }); if (g.r1 !== S.sel.g.r1 || g.r2 !== S.sel.g.r2 || g.c1 !== S.sel.g.c1 || g.c2 !== S.sel.g.c2) { S.sel.g = g; drawSel(); $('#namebox').value = `${g.r2 - g.r1 + 1}R x ${g.c2 - g.c1 + 1}C`; } };
     const mu = () => { document.removeEventListener('mousemove', mm); document.removeEventListener('mouseup', mu); if (S.painter) applyPainter(); drawSel(); emit('selection'); updateUI(); };
     document.addEventListener('mousemove', mm); document.addEventListener('mouseup', mu);
@@ -2650,7 +2654,7 @@ function bindFormulaBar() {
 function buildApp() {
   document.body.innerHTML = `<div id="app"><header id="title"></header><nav id="tabs"></nav><div id="ribbon"></div>
   <div id="fbar"><div id="nbwrap"><input id="namebox" data-id="namebox" spellcheck="false" aria-label="Casella Nome" data-tip="Casella Nome|Mostra il riferimento della cella attiva. Scrivi qui un riferimento per spostarti o un nome per assegnarlo alle celle selezionate."><button id="nbdd" tabindex="-1"></button></div><div class="fbtns"><button id="fxX" title="Annulla">✕</button><button id="fxOk" title="Invio">✓</button><button id="fxBtn" data-id="fxBtn" data-tip="Inserisci funzione|Maiusc+F3"><i>fx</i></button></div><input id="fx" data-id="fx" spellcheck="false" autocomplete="off" aria-label="Barra della formula"></div>
-  <div id="main"><section id="center"><div id="gridwrap"><div id="gridin"><table id="grid"></table><div id="refboxes"></div><div id="selbox"><i id="selact"></i><i id="fillh" data-id="fillh"></i></div><div id="fillbox"></div><div id="copyant"></div><div id="frzH" class="frz"></div><div id="frzV" class="frz"></div><div id="rszline"></div><div id="objs"></div><textarea id="celledit" spellcheck="false" wrap="off"></textarea><button id="vbtn" tabindex="-1">▾</button></div></div></section><aside id="sidepane"></aside><aside id="coach"></aside><button id="coachOpen" title="Apri Excel Academy"></button></div>
+  <div id="main"><section id="center"><div id="gridwrap"><div id="gridin"><table id="grid"></table><div id="refboxes"></div><div id="selbox"><i id="selact"></i><i id="fillh" data-id="fillh"></i></div><div id="xsel"></div><div id="fillbox"></div><div id="copyant"></div><div id="frzH" class="frz"></div><div id="frzV" class="frz"></div><div id="rszline"></div><div id="objs"></div><textarea id="celledit" spellcheck="false" wrap="off"></textarea><button id="vbtn" tabindex="-1">▾</button></div></div></section><aside id="sidepane"></aside><aside id="coach"></aside><button id="coachOpen" title="Apri Excel Academy"></button></div>
   <div id="sheetbar"><div class="snav"><button title="Foglio precedente" onclick="switchSheet(Math.max(0,WB.active-1))">◀</button><button title="Foglio successivo" onclick="switchSheet(Math.min(WB.sheets.length-1,WB.active+1))">▶</button></div><div id="sheettabs"></div><button id="addSheet" data-id="addSheet" data-tip="Nuovo foglio|Maiusc+F11|Inserisce un nuovo foglio di lavoro.">+</button><div class="sbfill"></div></div>
   <footer id="status"></footer></div><input id="kbtrap" aria-hidden="true"><div id="backstage"></div><div id="modal"></div><div id="tip"></div><div id="notetip"></div><div id="toasts"></div><div id="ctxmenu"></div><div id="acpop"></div><div id="fnhint"></div><canvas id="confetti"></canvas>`;
   $('#addSheet').onclick = () => run('addSheet');
@@ -2693,7 +2697,7 @@ const Q = {
   set(ref, text) { const { sh, a } = splitRef(ref); const p = parseA1(a); const i = WB.sheets.indexOf(sh); if (S.edit) cancelEdit(); const ok = commitTo(i, p.c, p.r, text); renderValues(); drawSel(); return ok; },
   sheet: n => n ? sheetBy(n) : SH(), sheets: () => WB.sheets.map(s => s.name),
   cw: (col, sh) => colW(sh ? sheetBy(sh) : homeSheet(), colIndex(col)), rh: (row, sh) => rowH(sh ? sheetBy(sh) : homeSheet(), row - 1),
-  chart: () => homeSheet().charts[0], tab: () => S.tab
+  charts: () => homeSheet().charts, chart: () => { const cs = homeSheet().charts; return cs.find(c => c.id === S.chartSel) || cs[cs.length - 1]; }, tab: () => S.tab
 };
 const QD = Q;
 
